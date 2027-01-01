@@ -1,8 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { getAsset, verify, vad, upstream } from '../src/services/assets.js'
+import { gunzipSync } from 'node:zlib'
+import {
+  filename,
+  getAsset,
+  isAllowedAsset,
+  isAllowedPack,
+  readAssetResponse,
+  upstream,
+  vad,
+  verify
+} from '../src/services/assets.js'
 import { decode } from '../src/services/audio.js'
+import { loadEngine } from '../src/services/engine.js'
+import { toSrt } from '../src/services/srtFormatter.js'
 
 const base = 'https://example.org/TinyScribe-V1/tinyasr/'
 const name = 'tinyasr.wasm'
@@ -96,4 +109,46 @@ test('malformed, oversized and long inputs fail before decoding', async () => {
   const frame = Buffer.alloc(384)
   frame.set([0xff, 0xfb, 0x94, 0]) // 128 kbps, 48 kHz stereo
   await assert.rejects(decode(new Blob([Buffer.alloc(384 * 24000, frame)])), /memory/)
+})
+
+test('reject invalid asset names, origins and oversized responses', async () => {
+  assert.equal(isAllowedAsset('../secret'), false)
+  assert.equal(isAllowedAsset('__proto__'), false)
+  assert.equal(isAllowedPack('evil'), false)
+  assert.throws(() => filename('../evil'))
+  assert.throws(() => upstream('toString'))
+  await assert.rejects(getAsset('file:///etc/passwd', name, () => {}))
+  const oversized = new Response(new Uint8Array(4), {
+    headers: { 'content-length': String(100 * 1024 ** 2) }
+  })
+  await assert.rejects(readAssetResponse(name, oversized), /size/)
+})
+
+test('SRT formatter blocks cue injection, control chars and invalid timestamps', () => {
+  const srt = toSrt([
+    { word: 'Hello\n\n99\n00:00:01,000 --> 00:00:02,000\nInjected', start: -1, end: -0.5, join: false },
+    { word: 'world.', start: 0.5, end: 1.0, join: false },
+    { word: 'bad', start: NaN, end: 2.0, join: false },
+    { word: 'bad2', start: 2.0, end: Infinity, join: false },
+    { word: 'hi\u0007', start: 2.0, end: 2.5, join: false }
+  ])
+  assert.equal(srt.includes('\n\n99\n'), false)
+  assert.equal(srt.includes('NaN'), false)
+  assert.equal(srt.includes('\u0007'), false)
+  assert.equal(srt, '1\n00:00:00,000 --> 00:00:00,001\nHello 99 00:00:01,000 --> 00:00:02,000 Injected\n\n2\n00:00:00,500 --> 00:00:01,000\nworld.\n\n3\n00:00:02,000 --> 00:00:02,500\nhi\n')
+})
+
+test('WASM engine rejects invalid buffers and skips bad inputs when models exist', async () => {
+  await assert.rejects(loadEngine(new Uint8Array(0), new Uint8Array(1), new Uint8Array(1)))
+  const vadPath = new URL('../public/tinyasr/' + vad, import.meta.url)
+  const packPath = new URL('../public/tinyasr/en-es-it-pt.tzf.gz', import.meta.url)
+  if (!existsSync(vadPath) || !existsSync(packPath)) return
+  const detector = gunzipSync(await readFile(vadPath))
+  const pack = gunzipSync(await readFile(packPath))
+  const run = await loadEngine(wasm, pack, detector)
+  assert.throws(() => run(new Float32Array(0), 'en', () => {}))
+  assert.throws(() => run(new Float32Array(1600), 'constructor', () => {}))
+  assert.throws(() => run(new Float32Array(1600), '../en', () => {}))
+  assert.throws(() => run([0, 0, 0], 'en', () => {}))
+  assert.deepEqual(run(new Float32Array(16000), 'en', () => {}).words, [])
 })

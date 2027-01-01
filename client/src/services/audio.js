@@ -3,6 +3,8 @@ const seconds = 600
 const maxBytes = 50 * 1024 ** 2
 const maxWorkingBytes = 256 * 1024 ** 2
 
+export const MAX_PCM_SAMPLES = rate * seconds
+
 export class AudioError extends Error {}
 
 function requireValid(ok) {
@@ -85,7 +87,7 @@ function checkMp3(view) {
 }
 
 export async function decode(file) {
-  requireValid(file.size > 0 && file.size <= maxBytes)
+  requireValid(file && Number.isFinite(file.size) && file.size > 0 && file.size <= maxBytes)
   const bytes = await file.arrayBuffer()
   requireValid(bytes.byteLength === file.size && bytes.byteLength >= 4)
   const view = new DataView(bytes)
