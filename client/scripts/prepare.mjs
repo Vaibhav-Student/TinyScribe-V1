@@ -1,22 +1,26 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { loadEngine } from '../src/services/engine.js'
-import { packs, filename, vad, upstream } from '../src/services/assets.js'
+import { packs, filename, vad, upstream, verify } from '../src/services/assets.js'
 
 const folder = new URL('../public/tinyasr/', import.meta.url)
 async function asset(name) {
   const path = new URL(name, folder)
-  try { return gunzipSync(await readFile(path)) } catch {}
+  try {
+    return gunzipSync(await verify(name, await readFile(path)))
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
   console.log('Downloading', name)
   const response = await fetch(upstream(name), { signal: AbortSignal.timeout(180000) })
   if (!response.ok) throw Error(name + ': ' + response.status)
   const compressed = Buffer.from(await response.arrayBuffer())
-  const data = gunzipSync(compressed)
+  const data = gunzipSync(await verify(name, compressed))
   await writeFile(path, compressed)
   return data
 }
 
-const wasm = await readFile(new URL('tinyasr.wasm', folder))
+const wasm = await verify('tinyasr.wasm', await readFile(new URL('tinyasr.wasm', folder)))
 const detector = await asset(vad)
 for (const name of new Set(Object.values(packs))) {
   const run = await loadEngine(wasm, await asset(filename(name)), detector)
