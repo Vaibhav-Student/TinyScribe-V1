@@ -1,0 +1,5 @@
+TinyASR by dkaraush and contributors, Apache License 2.0 (LICENSE.txt).
+Browser runtime and language models from https://github.com/dkaraush/tinyasr/tree/82df8aaa266baacd80f54f80459028dd24e55b31
+Silero VAD by Silero Team, MIT (SILERO-LICENSE.txt).
+https://github.com/snakers4/silero-vad
+Soundline uses the unmodified single-threaded runtime with its own browser worker.
