@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { LanguagePicker } from './components/LanguagePicker'
 import { Header } from './components/Header'
 import { Icon, Aurora, SoundOrb } from './components/Artwork'
-import { decode } from './services/audio'
+import { AudioError, decode } from './services/audio'
 import { packs } from './services/assets'
 import { toSrt } from './services/srtFormatter'
 import './style.css'
@@ -159,10 +159,10 @@ function App() {
       current.current = { originalFileName:file.name, recording:file, engine:'TinyASR', language,
         durationSeconds:pcm.length / 16000, status:'completed' }
       worker.current.postMessage({ type:'transcribe', pcm, language }, [pcm.buffer])
-    } catch {
+    } catch (error) {
       current.current = null
       setBusy(false)
-      setError('Cannot decode this recording. Try a shorter MP3 or WAV supported by your browser.')
+      setError(error instanceof AudioError ? error.message : 'Cannot decode this recording. Try a shorter MP3 or WAV supported by your browser.')
     }
   }
 
@@ -185,7 +185,7 @@ function App() {
             onDrop={e => { e.preventDefault(); setDrag(false); choose(e.dataTransfer.files[0]) }}>
             <SoundOrb/>
             <strong>{drag ? 'Release to add your file' : 'Drop your audio here'}</strong>
-            <small>MP3 or WAV &nbsp;&middot;&nbsp; Up to 50 MB</small>
+            <small>MP3 or WAV &nbsp;&middot;&nbsp; Up to 50 MB and 10 minutes</small>
             <span className="outline"><Icon name="upload" size={17}/>Browse files</span>
           </button> :
           <div className="selected">
@@ -221,5 +221,3 @@ function App() {
   </>
 }
 createRoot(document.getElementById('root')).render(<App/>)
-
-
